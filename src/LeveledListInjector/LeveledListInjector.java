@@ -11,12 +11,12 @@ import javax.swing.JOptionPane;
 import lev.gui.LSaveFile;
 import skyproc.*;
 import skyproc.gui.SPMainMenuPanel;
-import skyproc.gui.SUM;
 import skyproc.gui.SUMGUI;
 import LeveledListInjector.YourSaveFile.Settings;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
+import java.nio.file.Paths;
 import java.util.List;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
@@ -27,6 +27,7 @@ import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.UnsupportedAudioFileException;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
@@ -35,13 +36,21 @@ import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.Node;
 import org.w3c.dom.Element;
+import org.xml.sax.SAXException;
 import skyproc.gui.SPProgressBarPlug;
+import skyproc.unifiedManagement.IConfigurableSkyProcUnifiedManager;
 
 /**
  *
  * @author David Tynan
  */
-public class LeveledListInjector implements SUM {
+public class LeveledListInjector implements IConfigurableSkyProcUnifiedManager {
+
+    private final SPImporter importer;
+
+    public LeveledListInjector(SPImporter importer) {
+        this.importer = importer;
+    }
 
     /*
      * The important functions to change are:
@@ -83,7 +92,7 @@ public class LeveledListInjector implements SUM {
     };
     public static String myPatchName = "LLI";
     public static String authorName = "Dienes";
-    public static String version = "0.6.6";
+    public static String version = "0.6.7";
     public static String welcomeText = "Lootifies weapons and armors";
     public static String descriptionToShowInSUM = "Lootify weapons and armor.";
     public static Color headerColor = new Color(66, 181, 184);  // Teal
@@ -114,14 +123,22 @@ public class LeveledListInjector implements SUM {
             SPGlobal.createGlobalLog();
             SPGlobal.newSpecialLog(lk.err, "lli_crash.txt");
             boolean found = false;
+            final String modManagerProfilePathArg = "-ModManagerProfilePath=";
+            String modManagerProfilePath = null;
             for(String s: args){
                 if (s.startsWith("-DoneSound=")){
                     finishedSound = s.substring(11);
                     break;
                 }
+                if (s.startsWith(modManagerProfilePathArg)){
+                    modManagerProfilePath = s.substring(modManagerProfilePathArg.length());
+                    break;
+                }
             }
-
-            SUMGUI.open(new LeveledListInjector(), args);
+            
+            var gameInstallationPath = Paths.get(SPGlobal.getDataPath(), "..").toString();
+            final SPImporter skyprocInstance = SPImporter.createDefaultImporter(gameInstallationPath, modManagerProfilePath);
+            SUMGUI.open(new LeveledListInjector(skyprocInstance), args);
         } catch (Exception e) {
             // If a major error happens, print it everywhere and display a message box.
             System.err.println(e.toString());
@@ -251,6 +268,11 @@ public class LeveledListInjector implements SUM {
     public Color getHeaderColor() {
         return headerColor;
     }
+    
+    @Override
+    public SPImporter getSPImporter() {
+        return importer;
+    }
 
     // Add any custom checks to determine if a patch is needed.
     // On Automatic Variants, this function would check if any new packages were
@@ -364,7 +386,7 @@ public class LeveledListInjector implements SUM {
 
     public void theInitFunction() {
         try {
-            ArrayList<ModListing> activeModListing = SPImporter.getActiveModList();
+            ArrayList<ModListing> activeModListing = SPImporter.getActiveModList(importer);
             ArrayList<Mod> allMods = new ArrayList<>(0);
 
             gearVariants = new Mod(getName() + "MergerTemp", false);
@@ -383,7 +405,7 @@ public class LeveledListInjector implements SUM {
                     if (key == null) {
                         String error = armor.getEDID() 
                                 + " has an invalid keyword reference: "+ form 
-                                + " The patch will fail. Clean it in tes5edit and rerun the patcher.";
+                                + " The patch will fail. Clean it in sseedit and rerun the patcher.";
                         Exception e = new Exception(error);
                         JOptionPane.showMessageDialog(null, e.toString());
                         throw e;
@@ -398,7 +420,7 @@ public class LeveledListInjector implements SUM {
                     if (key == null) {
                         String error = weapon.getEDID() 
                                 + " has an invalid keyword reference: "+ form 
-                                + " The patch will fail. Clean it in tes5edit and rerun the patcher.";
+                                + " The patch will fail. Clean it in sseedit and rerun the patcher.";
                         Exception e = new Exception(error);
                         JOptionPane.showMessageDialog(null, e.toString());
                         throw e;
@@ -510,8 +532,14 @@ public class LeveledListInjector implements SUM {
 
         SPProgressBarPlug.setStatus("Processing XML");
         addModsToXML(merger);
-        processXML(merger, patch);
-
+        try {
+            processXML(merger, patch);
+        }
+        catch (Exception e) {
+            SPGlobal.logException(e);
+            JOptionPane.showMessageDialog(null, "There was an exception thrown during program execution: '" + e + "'  Check the debug logs or contact the author.");
+            SPGlobal.closeDebug();
+        }
 
         FLST baseArmorKeysFLST = (FLST) merger.getMajor("LLI_BASE_ARMOR_KEYS", GRUP_TYPE.FLST);
         FLST variantArmorKeysFLST = (FLST) merger.getMajor("LLI_VAR_ARMOR_KEYS", GRUP_TYPE.FLST);
@@ -714,9 +742,10 @@ public class LeveledListInjector implements SUM {
         }
     }
 
-    public void processXML(Mod merger, Mod patch) {
+    public void processXML(Mod merger, Mod patch) throws IOException, ParserConfigurationException, SAXException {
         try {
             List<String> lines = Files.readAllLines(FileSystems.getDefault().getPath(SPGlobal.getPluginsTxt()), StandardCharsets.UTF_8);
+            //List<String> lines = LeveledListInjector.activeMods.stream().map(m -> m.getName()).toList();
 
             File fXmlFile = new File("Lootification.xml");
             File customXmlFile = new File("Custom.xml");
@@ -785,10 +814,8 @@ public class LeveledListInjector implements SUM {
 
             }
 
-        } catch (Exception e) {
-            SPGlobal.logException(e);
-            JOptionPane.showMessageDialog(null, "There was an exception thrown during program execution: '" + e + "'  Check the debug logs or contact the author.");
-            SPGlobal.closeDebug();
+        } catch (IOException e) {
+            throw e;
         }
 
     }
@@ -884,9 +911,9 @@ public class LeveledListInjector implements SUM {
     }
 
     public void checkMastersSorted() throws Exception {
-        ArrayList<ModListing> activeModListing = SPImporter.getActiveModList();
+        ArrayList<ModListing> activeModListing = SPImporter.getActiveModList(importer);
         for (ModListing mListing : activeModListing) {
-            Mod theMod = SPImporter.importMod(mListing, SPGlobal.pathToDataFixed);
+            Mod theMod = SPImporter.importMod(importer, mListing, SPGlobal.pathToDataFixed);
             ArrayList<ModListing> masters = theMod.getMasters();
             ArrayList<ModListing> foundMasters = new ArrayList<>(0);
             for (ModListing m : activeModListing) {
