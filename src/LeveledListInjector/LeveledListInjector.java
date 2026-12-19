@@ -533,7 +533,7 @@ public class LeveledListInjector implements IConfigurableSkyProcUnifiedManager {
         SPProgressBarPlug.setStatus("Processing XML");
         addModsToXML(merger);
         try {
-            processXML(merger, patch);
+            processXML(merger, patch, new File("Custom.xml"));
         }
         catch (Exception e) {
             SPGlobal.logException(e);
@@ -742,13 +742,12 @@ public class LeveledListInjector implements IConfigurableSkyProcUnifiedManager {
         }
     }
 
-    public void processXML(Mod merger, Mod patch) throws IOException, ParserConfigurationException, SAXException {
+    public void processXML(Mod merger, Mod patch, File customLootification) throws IOException, ParserConfigurationException, SAXException {
         try {
-            List<String> lines = Files.readAllLines(FileSystems.getDefault().getPath(SPGlobal.getPluginsTxt()), StandardCharsets.UTF_8);
-            //List<String> lines = LeveledListInjector.activeMods.stream().map(m -> m.getName()).toList();
+            List<String> lines = LeveledListInjector.activeMods.stream().map(m -> m.getName()).toList();
 
             File fXmlFile = new File("Lootification.xml");
-            File customXmlFile = new File("Custom.xml");
+            File customXmlFile = customLootification;
             DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
             DocumentBuilder dBuilder = dbFactory.newDocumentBuilder();
             Document loot = dBuilder.parse(fXmlFile);
